@@ -1,34 +1,47 @@
-It is necessary to reconcile the shipment status with the data limit present in "run.json" and identify the updates. The input files are in "/app/data/".
+Bring shipment statuses up to date as of the "cutoff" in "run.json". Inputs are in "/app/data/". Outputs are UTF-8 CSVs in "/app/output/" with the exact headers below. Ignore any row with published_at after the cutoff (not visible).
 
-You can start with "snapshot.csv", which is the shipment file.
+For each "snapshot.csv" shipment, among its events in "queue.jsonl" with received_at up to the cutoff and seq above its last_seq, the highest seq replaces leg_id, lifecycle and lifecycle_at. Otherwise nothing changes.
 
-Among the events in "queue.jsonl" for "shipment_id" with "received_at" up to the "cutoff" (inclusive), select the highest "seq" value above "last_seq". The selected event replaces "leg_id", "lifecycle", and "lifecycle_at". Otherwise, maintain the shipment state.
+An episode (carrier_episodes.csv) can use a binding (label_bindings.csv) with the same carrier and tracking_code when its opened_at is at or after valid_from and, if valid_to is set, before valid_to.
 
-## Carrier Associations
+manifest.csv pairs are confirmed: fixed, bindings taken.
 
-In carrier_episodes.csv, label_bindings.csv, and manifest.csv, use rows with published_at at or before the cutoff. An episode can use a binding with the same carrier and tracking_code. Its opened_at must be at or after valid_from and, when valid_to is set, before valid_to. Keep manifest pairs fixed and reserve their bindings. Match as many remaining episodes as possible, using each episode and binding at most once. A pair is certain if it appears in every maximum matching.
+Two episodes can also cancel each other out (a reversal pair) and need no binding. reversal_candidates.csv lists possible ones. A row counts only if both episodes are visible and neither is in a manifest pair.
 
-## Shipment Report
+An assignment pairs up the rest: episodes with bindings they can use, and reversal pairs from counting rows. Nothing can be in two pairs. A binding pair is facility-consistent when the episode's opened_facility equals the origin_facility of the binding's shipment in snapshot.csv.
 
-Join scans in carrier.csv by episode_id to confirmed or certain bindings to obtain shipment_id and leg_id. Keep scans with published_at at or before the cutoff, then keep the highest revision per scan_id. If that revision is VOID, discard the scan.
+An assignment is optimal when it leaves the fewest episodes unpaired and, among those, has the most facility-consistent pairs. A pair is certain when every optimal assignment has it.
 
-Only shipments with reconciled lifecycle "DISPATCHED" can use carrier scans. Consider UPSERT scans for the reconciled "leg_id" with occurred_at at or after "lifecycle_at". Choose the latest "occurred_at". Break ties by the highest "carrier_event_seq".
+Mind the size: groups can reach thousands of episodes.
 
-Generate a UTF-8 CSV file in "/app/output/reconciled_shipments.csv", one line per snapshot shipment, with this exact title:
+A scan in carrier.csv gets shipment_id and leg_id from its episode's binding, only when that pair is confirmed or certain. Per scan_id keep the highest revision; if it is VOID, drop the scan.
+
+Only "DISPATCHED" shipments use scans. Among UPSERT scans for the shipment's leg_id with occurred_at at or after lifecycle_at, pick the latest occurred_at, then the highest carrier_event_seq.
+
+"reconciled_shipments.csv", one line per snapshot shipment:
 
 "shipment_id,leg_id,status,status_at,evidence_id,needs_update,binding_id"
 
-With a qualifying scan, use its status, set status_at to its occurred_at, set evidence_id to scan_id@revision, and include its binding_id. Otherwise, derive status and status_at from the reconciled lifecycle and lifecycle_at, mapping DISPATCHED to IN_TRANSIT. Use the selected queue event_id as evidence, or SNAPSHOT if no queue event was selected. Leave binding_id empty in this case. Set needs_update to 1 if the final status differs from the snapshot's reported_status, or 0 otherwise.
+With a scan: its status, occurred_at, scan_id@revision and binding_id. Without: status and status_at from lifecycle and lifecycle_at (DISPATCHED becomes IN_TRANSIT), evidence_id is the chosen queue event_id or SNAPSHOT, binding_id empty. needs_update is 1 when status differs from reported_status, else 0.
 
-## Exception Report
+"unmatched_episodes.csv", one line per visible episode without a confirmed or certain binding pair:
 
-Generate a UTF-8 CSV to "/app/output/unmatched_episodes.csv", one line per cutoff-visible episode without a confirmed or certain binding, with this exact header.
+"episode_id,reason,eligible_binding_ids,possible_binding_ids,possible_reversal_ids,can_be_unmatched"
 
-"episode_id,reason,eligible_binding_ids,possible_binding_ids,can_be_unmatched"
+eligible_binding_ids: bindings it can use, including ones the manifest took.
 
-"eligible_binding_ids" lists eligible IDs before manifest reservations. 
-"possible_binding_ids" lists IDs paired with the episode in at least one maximum matching. Sort both ID lists lexicographically, join IDs with pipe "|", and leave empty lists blank.
+possible_binding_ids, possible_reversal_ids: bindings and episodes it is paired with in some optimal assignment.
 
-Set "can_be_unmatched" to 1 if at least one maximum matching leaves the episode unmatched, or 0 otherwise.
+can_be_unmatched: 1 if some optimal assignment leaves it unpaired, else 0.
 
-Set reason to "NO_CANDIDATE" if there are no eligible bindings, "BLOCKED" if eligible bindings exist but no binding is possible in a maximum matching, or "AMBIGUOUS" otherwise.
+reason: "NO_CANDIDATE" with no eligible bindings and no counting rows; otherwise "BLOCKED" if no optimal assignment pairs it, "REVERSED" if every one puts it in a reversal pair, else "AMBIGUOUS".
+
+Sort ID lists as text, join with "|", leave empty lists blank.
+
+"proposed_assignment.csv", one line per visible episode:
+
+"episode_id,partner_id"
+
+Manifest episodes keep their manifest binding. The rest show one optimal assignment, built in ascending episode_id. An episode already paired by an earlier step keeps that partner. Otherwise it takes its first option that some optimal assignment allows together with every earlier choice. Options are the bindings and episodes it can pair with, sorted by ID as text, then staying unpaired.
+
+partner_id is the partner's ID, or blank.

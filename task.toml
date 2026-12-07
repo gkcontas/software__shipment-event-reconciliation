@@ -2,11 +2,12 @@ schema_version = "1.1"
 artifacts = [
     {source = "/app/output/reconciled_shipments.csv", destination = "reconciled_shipments.csv"},
     {source = "/app/output/unmatched_episodes.csv", destination = "unmatched_episodes.csv"},
+    {source = "/app/output/proposed_assignment.csv", destination = "proposed_assignment.csv"},
 ]
 
 [task]
 name = "terminal/software__shipment-event-reconciliation"
-description = "Resolve carrier history to shipment legs with label windows and manifest evidence, then reconcile the cutoff dashboard."
+description = "Resolve carrier history to shipment legs with label windows, reversal candidates and manifest evidence, then reconcile the cutoff dashboard."
 keywords = ["event-reconciliation", "shipment-tracking", "distributed-systems"]
 
 [[task.authors]]
@@ -20,37 +21,62 @@ task_id = "13098"
 category = "Software"
 subcategory = "Backend & Distributed Systems"
 difficulty_explanation = """
-The carrier histories lack internal shipment and leg identifiers. A label can
-have several time-valid candidates, and manifest confirmations constrain other
-histories across the same carrier-code namespace. An audit must distinguish a
-binding present in every maximum assignment from a plausible but uncertain
-choice before applying event precedence to the dashboard.
+The carrier histories lack internal shipment and leg identifiers. A history can
+be tied to a label whose window covers it, or cancelled against another history
+named with it in the reversal review export, so the candidate graph is not
+bipartite. The audit ranks assignments by how few histories stay unpaired and
+then by facility agreement, and must separate a pair present in every optimal
+assignment from a merely plausible one. Consolidated pickups and review sweeps
+chain thousands of histories into one group, far too many to enumerate or to
+re-solve once per pair, so the family of optimal assignments has to be
+characterised directly before event precedence is applied to the dashboard.
+Rings of unlabelled episodes add odd cycles that stay binding at the optimum
+inside the largest group. The proposed assignment then fixes one optimum by an
+ordered sequence of choices, each conditioned on all earlier ones.
 """
 solution_explanation = """
-The oracle builds candidate edges from cutoff-visible label and episode exports.
-It reserves manifest confirmations and uses augmenting-path matching to find
-the maximum remaining assignment. Edge forcing and episode removal establish
-which assignments are possible in an optimum and which histories can be omitted.
-Only certain links supply scans to the queue and carrier cutoff reconciliation.
+The oracle builds candidate edges from cutoff-visible label, episode and
+reversal exports, reserves manifest confirmations and splits the graph into
+connected components. Components without reversal candidates are solved as an
+assignment problem by shortest augmenting paths; potentials on the residual
+graph and strongly connected components of its tight arcs classify the pairs.
+Components with reversal candidates are solved once by a primal-dual weighted
+blossom matching. Its duals restrict the optimal assignments to tight pairs
+that cover every positive-dual vertex, so each pair and each omission is then
+decided by an unweighted alternating-path search on the tight subgraph. A
+blossom that keeps a positive dual must leave exactly one vertex to the
+outside, so it is contracted to one vertex for that search and then examined
+on its own for every vertex that can be its exit. The proposed assignment
+fixes one choice at a time: each choice is kept when the remaining tight graph
+can still cover every required vertex, with the exits of the blossoms
+restricted by the choices already made inside them. Only certain binding
+pairs supply scans to the queue and carrier reconciliation.
 """
 verification_explanation = """
-The isolated verifier compares the two collected CSVs to private keyed reports.
-Expected episode outcomes come from exhaustive assignment enumeration per
-generated namespace. SQLite independently reconciles the certain bindings into
-shipment rows. Both header schemas, coverage, uniqueness and field values are
-checked. Row order is immaterial.
+The isolated verifier compares the three collected CSVs to private keyed reports.
+The generator asserts that the classification equals exhaustive enumeration on
+every small component. The dual-based classification was also compared with a
+definition-based recomputation (one independent weighted matching per pair and
+per history), on whole components where they are small enough and on the
+tight pieces of the largest one. The proposed assignment is asserted against
+enumeration on small components and was replayed from the definition, one
+independent matching per choice, on components of up to about a thousand nodes. SQLite independently reconciles
+the certain bindings into shipment rows. All three reports are checked for
+headers, coverage, uniqueness and field values. Row order is immaterial.
 """
 author_name = "Gustavo"
 author_email = "guka3276@expert.micro1.ai"
 tags = ["reconciliation", "event-replay"]
-expert_time_estimate_hours = 2.0
+expert_time_estimate_hours = 12.0
 
 # Original synthetic reconstruction over 21 shipping days. The ledger, queue
 # receipts, carrier history and dashboard watermarks are modeled independently
 # of the desired report. Queue semantics follow the documented at-least-once
 # SQS standard model. Tracking details and out-of-order observations follow the
 # documented EasyPost tracking history behavior. Label and manifest exports
-# reconstruct alias collisions without exposing source leg IDs in carrier.csv.
+# reconstruct alias collisions and consolidated consignment references without
+# exposing source leg IDs in carrier.csv. The reversal review export lists
+# suspected mistaken episodes with their reversals.
 # See solution/feed_behavior.md
 # for sources, implemented checks and assumptions for the normalized export.
 

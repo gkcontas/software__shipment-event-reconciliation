@@ -6,8 +6,10 @@ from pathlib import Path
 
 SHIPMENT_COLUMNS = ("shipment_id", "leg_id", "status", "status_at", "evidence_id", "needs_update", "binding_id")
 EXCEPTION_COLUMNS = (
-    "episode_id", "reason", "eligible_binding_ids", "possible_binding_ids", "can_be_unmatched",
+    "episode_id", "reason", "eligible_binding_ids", "possible_binding_ids", "possible_reversal_ids",
+    "can_be_unmatched",
 )
+ASSIGNMENT_COLUMNS = ("episode_id", "partner_id")
 TESTS = Path(__file__).parent
 OUTPUT = Path("/app/output")
 
@@ -48,12 +50,17 @@ def test_reconciled_shipments():
 
 
 def test_unmatched_episodes():
-    """Check unresolved episodes and every binding supported by an optimum."""
+    """Check unresolved episodes and every pair supported by an optimum."""
     compare_reports("unmatched_episodes.csv", "expected_unmatched.csv", EXCEPTION_COLUMNS)
 
 
+def test_proposed_assignment():
+    """Check the one optimal assignment fixed by the stated order of choices."""
+    compare_reports("proposed_assignment.csv", "expected_assignment.csv", ASSIGNMENT_COLUMNS)
+
+
 if __name__ == "__main__":
-    tests = (test_reconciled_shipments, test_unmatched_episodes)
+    tests = (test_reconciled_shipments, test_unmatched_episodes, test_proposed_assignment)
     suite = unittest.TestSuite(unittest.FunctionTestCase(fn) for fn in tests)
     result = unittest.TextTestRunner().run(suite)
     raise SystemExit(not result.wasSuccessful())

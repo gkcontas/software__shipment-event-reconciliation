@@ -28,7 +28,9 @@ processing delays and timestamp precision are modeled assumptions.
 The database snapshot comes from committed ledger transitions. The dashboard
 advances through queue receipts and normalized carrier observations with separate
 watermarks. The report is computed in SQLite after the exports are generated.
-Three supplemental shipments cover exact cutoff and ordering boundaries. The
+Seven supplemental shipments cover exact cutoff and ordering boundaries: a
+scan stamped in the handoff second, a visible void with and without an older
+scan behind it, and a correction published after the cutoff. The
 synthetic operational cohort also contains naturally co-timed arrival and
 delivery records due to minute-resolution uploads at last-mile stops.
 
@@ -39,14 +41,34 @@ tracking codes reused over time and optional shipment links. The reconstruction
 separates external tracking histories from internal shipment identifiers.
 The label registry exports validity windows and publication times. A modeled
 namespace migration occasionally reuses an alias across the same allocation
-wave, with overlap from imperfect expiry records. The separate manifest export
+wave, with overlap from imperfect expiry records. Consolidated pickups are
+modeled separately: every parcel of a carrier's weekly consolidation run is
+exported under one consignment reference (a "CN-" code), so a single code can
+cover thousands of histories whose label windows overlap their neighbours.
+Each history also exports the facility of its opening scan. It usually equals
+the shipment's origin facility, and a partner station performs the first scan
+for roughly one history in nine. The separate manifest export
 records the subset of associations confirmed by the handoff system. Alias
 overlap frequency, registry latency and manifest coverage are simulated.
 
 An episode identifier groups the provider's scans and revisions without exposing
 its source leg. The cutoff audit considers visible historical and current
-labels together so an old attachment can constrain a newer one. The independent
-fixture reference enumerates maximum assignments per carrier-code namespace
-before applying queue and carrier precedence to the links common to every
-optimum. The dashboard is materialized at earlier feed watermarks from the
+labels together so an old attachment can constrain a newer one. The fixture
+reference classifies pairs over every optimal assignment per connected
+component (fewest unpaired histories first, then most facility-consistent
+binding pairs), checks the result against exhaustive enumeration on the small
+components, and then applies queue and carrier precedence to the binding pairs
+common to every optimum.
+
+Station review sweeps are modeled as a fourth export. A sweep covers a run of
+label rolls of one carrier, adds the mistaken episodes found there (they carry
+the tracking code of a nearby roll and have no scans) and lists every suspected
+mistake-and-reversal pair. One sweep per carrier covers most of its rolls, so a
+single group can chain more than two thousand histories; the other sweeps cover
+ten to about a hundred. A sweep also finds void rolls: three or five episodes
+scanned from a roll that was never registered, reversed among themselves in a
+ring, with up to three links to contested episodes nearby. A ring has an odd
+number of episodes, so one of them always needs a partner outside it.
+Sweep sizes, the share of mistaken episodes and the number of suspected pairs
+per episode are simulated. The dashboard is materialized at earlier feed watermarks from the
 operational history. Its snapshot preserves routine shipments with no change.

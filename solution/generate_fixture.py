@@ -10,8 +10,8 @@ from pathlib import Path
 
 from feed_reconstruction import Feed, operational_shipments
 from matching_fixture import (
-    BINDING_FIELDS, EPISODE_FIELDS, EXCEPTION_FIELDS, MANIFEST_FIELDS,
-    build_identity_exports, exhaustive_reference,
+    ASSIGNMENT_FIELDS, BINDING_FIELDS, EPISODE_FIELDS, EXCEPTION_FIELDS, MANIFEST_FIELDS, REVERSAL_FIELDS,
+    build_identity_exports, reference_links,
 )
 
 
@@ -30,6 +30,7 @@ SCAN_FIELDS = (
     "shipment_id leg_id scan_id carrier_event_seq revision action status occurred_at published_at "
     "tracking_status status_detail facility_id"
 ).split()
+PROBES = (1001, 1002, 1003, 1004, 1005, 1006, 1007)
 REPORT_FIELDS = "shipment_id leg_id status status_at evidence_id needs_update binding_id".split()
 def stamp(seconds):
     instant = CUTOFF + timedelta(seconds=seconds)
@@ -38,7 +39,7 @@ def stamp(seconds):
 
 def cutoff_examples(feed):
     """Supplement the process history with exact-cutoff and source-order probes."""
-    for number in (1001, 1002, 1003):
+    for number in PROBES:
         shipment = f"SH-{number}"
         leg = f"LG-{number}-01"
         feed.shipments[shipment] = {
@@ -55,6 +56,22 @@ def cutoff_examples(feed):
                 first = feed.scan(shipment, leg, "in_transit", -8 * HOUR,
                                   published=-8 * HOUR + 100, facility="SEA", detail="arrived_at_facility")
                 feed.correct(first, at=-8 * HOUR, published=2, tracking_status="", detail="station_void")
+            elif number == 1004:  # A scan stamped in the handoff second still counts.
+                feed.scan(shipment, leg, "in_transit", -24 * HOUR, published=-23 * HOUR,
+                          facility="SEA", detail="received_at_origin_facility")
+            elif number in (1005, 1006):  # A visible void never restores the older revision.
+                if number == 1005:
+                    feed.scan(shipment, leg, "in_transit", -20 * HOUR, published=-19 * HOUR,
+                              facility="SEA", detail="received_at_origin_facility")
+                proof = feed.scan(shipment, leg, "delivered", -9 * HOUR, published=-8 * HOUR,
+                                  facility="SEA", detail="status_update")
+                feed.correct(proof, at=-9 * HOUR, published=-3 * HOUR, tracking_status="",
+                             detail="station_void")
+            elif number == 1007:  # A correction published after the cutoff is not yet known.
+                first = feed.scan(shipment, leg, "in_transit", -7 * HOUR, published=-6 * HOUR,
+                                  facility="SEA", detail="arrived_at_destination")
+                feed.correct(first, at=-7 * HOUR, published=60, tracking_status="delivered",
+                             detail="station_status_correction")
             else:
                 feed.scan(shipment, leg, "in_transit", -600, published=-240, scan_id="SC-TIE-Z",
                           facility="SEA", detail="arrived_at_destination")
@@ -217,10 +234,18 @@ def main():
     feed.queue = [row for row in feed.queue if row["received_at"] <= extracted]
     scans = [row for row in feed.carrier_export() if row["published_at"] <= extracted]
     validate_feed_behavior(feed, scans, extracted)
-    episodes, bindings, manifests, external = build_identity_exports(
-        rng, scans, feed.shipments, extracted,
+    probes = {f"SH-{number}" for number in PROBES}
+    episodes, bindings, manifests, reversals, external = build_identity_exports(
+        rng, scans, feed.shipments, extracted, stamp(0), probes,
     )
-    resolved, exceptions = exhaustive_reference(episodes, bindings, manifests, stamp(0))
+    origin_of = {s: row["origin_facility"] for s, row in feed.shipments.items()}
+    resolved, exceptions, sizes, assignment = reference_links(
+        episodes, bindings, manifests, reversals, stamp(0), origin_of)
+    probe_bindings = {row["binding_id"] for row in bindings if row["shipment_id"] in probes}
+    assert probe_bindings <= set(resolved.values())
+    mixed = sorted(size for size in sizes if size[2])
+    print("components", len(sizes), "largest", sorted(sizes)[-4:], "with reversals", len(mixed),
+          mixed[-8:], "resolved", len(resolved), "exceptions", len(exceptions))
     label_by_id = {row["binding_id"]: row for row in bindings}
     audit_scans = []
     for scan in external:
@@ -232,7 +257,7 @@ def main():
                 binding_id=label["binding_id"],
             ))
     snapshot, report = build_snapshot_and_report(feed, scans, audit_scans)
-    for rows in (snapshot, feed.queue, external, episodes, bindings, manifests):
+    for rows in (snapshot, feed.queue, external, episodes, bindings, manifests, reversals):
         rng.shuffle(rows)
 
     inputs = TASK_ROOT / "environment" / "data"
@@ -244,12 +269,14 @@ def main():
     write_csv(inputs / "carrier_episodes.csv", EPISODE_FIELDS, episodes)
     write_csv(inputs / "label_bindings.csv", BINDING_FIELDS, bindings)
     write_csv(inputs / "manifest.csv", MANIFEST_FIELDS, manifests)
+    write_csv(inputs / "reversal_candidates.csv", REVERSAL_FIELDS, reversals)
     with (inputs / "queue.jsonl").open("w", encoding="utf-8") as stream:
         for event in feed.queue:
             stream.write(json.dumps(event, sort_keys=True) + "\n")
     tests = TASK_ROOT / "tests"
     write_csv(tests / "expected.csv", REPORT_FIELDS, report)
     write_csv(tests / "expected_unmatched.csv", EXCEPTION_FIELDS, exceptions)
+    write_csv(tests / "expected_assignment.csv", ASSIGNMENT_FIELDS, assignment)
 
 
 if __name__ == "__main__":
