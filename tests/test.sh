@@ -1,8 +1,9 @@
 #!/bin/bash
+set -euo pipefail
 
 mkdir -p /logs/verifier
-python3 -I -m pytest /tests/test_outputs.py -rA
-
+set +e
+/usr/local/bin/python3 -I /tests/test_outputs.py
 if [ $? -eq 0 ]; then
   echo 1 > /logs/verifier/reward.txt
   echo '{"reward": 1.0, "resolved": 1}' > /logs/verifier/reward.json

@@ -1,63 +1,72 @@
 schema_version = "1.1"
-artifacts = []
+artifacts = [
+    {source = "/app/output/reconciled_shipments.csv", destination = "reconciled_shipments.csv"},
+    {source = "/app/output/unmatched_episodes.csv", destination = "unmatched_episodes.csv"},
+]
 
 [task]
 name = "terminal/software__shipment-event-reconciliation"
-description = ""
-keywords = []
+description = "Resolve carrier history to shipment legs with label windows and manifest evidence, then reconcile the cutoff dashboard."
+keywords = ["event-reconciliation", "shipment-tracking", "distributed-systems"]
+
 [[task.authors]]
-name = ""
-email = ""
+name = "Gustavo"
+email = "guka3276@expert.micro1.ai"
 
 [metadata]
 source = "m1-rl-envs"
 environment_id = "terminal"
-task_id = ""
-# Task domain: Software, Operations, Security, ML, Science,
-# Hardware, or Media. Pick by the field the work is IN, not by
-# what you do in the terminal — debugging is a tag, not a domain.
-# Case-sensitive, and it must match the <domain>__ segment of [task].name above
-# (lowercased, e.g. Hardware -> hardware).
-category = ""
-# Choose the subdomain in Realm. RV uses a release-time snapshot and warns
-# when a label is missing; Realm validates on upload. e.g. Software: Algorithms,
-# Systems, Backend & Distributed Systems, Databases, Data Engineering, ...
-subcategory = ""
-# Why a capable model fails this task, and what the intended failure mode is.
-# The Runs tab measures difficulty; this is where you explain it.
+task_id = "13098"
+category = "Software"
+subcategory = "Backend & Distributed Systems"
 difficulty_explanation = """
+The carrier histories lack internal shipment and leg identifiers. A label can
+have several time-valid candidates, and manifest confirmations constrain other
+histories across the same carrier-code namespace. An audit must distinguish a
+binding present in every maximum assignment from a plausible but uncertain
+choice before applying event precedence to the dashboard.
 """
-# How the reference solution actually performs the task.
 solution_explanation = """
+The oracle builds candidate edges from cutoff-visible label and episode exports.
+It reserves manifest confirmations and uses augmenting-path matching to find
+the maximum remaining assignment. Edge forcing and episode removal establish
+which assignments are possible in an optimum and which histories can be omitted.
+Only certain links supply scans to the queue and carrier cutoff reconciliation.
 """
-# How the verifier decides success independently of the supplied fixture.
 verification_explanation = """
+The isolated verifier compares the two collected CSVs to private keyed reports.
+Expected episode outcomes come from exhaustive assignment enumeration per
+generated namespace. SQLite independently reconciles the certain bindings into
+shipment rows. Both header schemas, coverage, uniqueness and field values are
+checked. Row order is immaterial.
 """
-author_name = ""
-author_email = ""
-tags = []
-expert_time_estimate_hours = 0.0
+author_name = "Gustavo"
+author_email = "guka3276@expert.micro1.ai"
+tags = ["reconciliation", "event-replay"]
+expert_time_estimate_hours = 2.0
+
+# Original synthetic reconstruction over 21 shipping days. The ledger, queue
+# receipts, carrier history and dashboard watermarks are modeled independently
+# of the desired report. Queue semantics follow the documented at-least-once
+# SQS standard model. Tracking details and out-of-order observations follow the
+# documented EasyPost tracking history behavior. Label and manifest exports
+# reconstruct alias collisions without exposing source leg IDs in carrier.csv.
+# See solution/feed_behavior.md
+# for sources, implemented checks and assumptions for the normalized export.
 
 [verifier]
-timeout_sec = 3600.0
+timeout_sec = 120
 environment_mode = "separate"
 
-# Multi-hour budgets are expected for contract-and-rulebook tasks that drive a
-# live service; raise this to what the task actually needs (up to 18000).
 [agent]
-timeout_sec = 900.0
+user = "analyst"
+timeout_sec = 1800
 
 [environment]
-build_timeout_sec = 600.0
+build_timeout_sec = 600
 cpus = 2
 memory_mb = 4096
 storage_mb = 10240
 gpus = 0
-network_mode = "public"
-mcp_servers = []
-
-[verifier.env]
-
-[environment.env]
-
-[solution.env]
+network_mode = "allowlist"
+allowed_hosts = []

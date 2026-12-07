@@ -18,3 +18,8 @@ RUN apt-get update \
 
 RUN mkdir -p /app /logs/verifier
 # === END realm base ===
+
+RUN useradd --create-home --shell /bin/bash analyst \
+ && install -d -m 0755 -o analyst -g analyst /app/output
+
+COPY data/ /app/data/
