@@ -1,7 +1,8 @@
 """Classify episode-binding pairs over every optimal assignment of one namespace.
 
 An assignment is optimal when it pairs as many episodes as possible and, among
-those, has the most facility-consistent pairs.  The classification avoids
+those, has the most facility-consistent pairs and then the most pairs on the
+earliest label days.  The classification avoids
 enumeration: it solves one assignment problem, then reads the family of optimal
 solutions from zero-cost cycles of the residual graph.
 """
@@ -9,11 +10,25 @@ solutions from zero-cost cycles of the residual graph.
 from collections import deque
 
 
-def solve_assignment(adjacency, good):
+def lexicographic_scores(size, merit):
+    """Fold (facility-consistent, label day) merits into one integer per pair.
+
+    A larger total means: more facility-consistent pairs, then more pairs on
+    the earliest label day, then on the next day, and so on.  size bounds the
+    number of pairs.  Returns (scores, highest single score).
+    """
+    days = sorted({day for _, day in merit.values()})
+    base, levels = size + 1, len(days)
+    power = {day: base ** (levels - 1 - i) for i, day in enumerate(days)}
+    scores = {pair: (base ** levels if good else 0) + power[day] for pair, (good, day) in merit.items()}
+    return scores, base ** levels + (base ** (levels - 1) if levels else 0)
+
+
+def solve_assignment(adjacency, score, top):
     """Return ({episode: binding or None}) for a lexicographically optimal assignment."""
     episodes = list(adjacency)
-    big = 2 * len(episodes) + 2
-    cost = {e: {b: 0 if (e, b) in good else 1 for b in adjacency[e]} for e in episodes}
+    big = (2 * len(episodes) + 2) * (top + 1)
+    cost = {e: {b: top - score[e, b] for b in adjacency[e]} for e in episodes}
     owner, choice = {}, {}
     for root in episodes:
         dist, parent = {root: 0}, {}
@@ -62,11 +77,11 @@ def solve_assignment(adjacency, good):
     return choice
 
 
-def classify(adjacency, good, structure=False):
+def classify(adjacency, merit, structure=False):
     """Return (possible, can_skip) over all optimal assignments.
 
     adjacency maps each free episode to its unreserved eligible bindings and
-    good is the set of facility-consistent (episode, binding) pairs.  With
+    merit maps (episode, binding) to (facility-consistent, label day).  With
     structure=True a third value describes the optimal assignments as a graph:
     (names, pairs, required, mate, stay).  An assignment is optimal exactly when
     it uses listed pairs only and covers every required vertex; stay[e] is the
@@ -75,8 +90,9 @@ def classify(adjacency, good, structure=False):
     episodes = list(adjacency)
     if not episodes:
         return ({}, {}, ([], [], set(), [], {})) if structure else ({}, {})
-    choice = solve_assignment(adjacency, good)
-    big = 2 * len(episodes) + 2
+    score, top = lexicographic_scores(len(episodes), {(e, b): merit[e, b] for e in episodes for b in adjacency[e]})
+    choice = solve_assignment(adjacency, score, top)
+    big = (2 * len(episodes) + 2) * (top + 1)
     index = {}
     for e in episodes:
         index["E", e] = len(index)
@@ -88,7 +104,7 @@ def classify(adjacency, good, structure=False):
     arcs = [[] for _ in range(sink + 1)]
     for e in episodes:
         u = index["E", e]
-        options = [(index["B", b], 0 if (e, b) in good else 1, b) for b in adjacency[e]]
+        options = [(index["B", b], top - score[e, b], b) for b in adjacency[e]]
         options.append((index["D", e], big, None))
         for v, c, b in options:
             if choice[e] == b:
@@ -124,7 +140,7 @@ def classify(adjacency, good, structure=False):
         possible[e] = {
             b for b in adjacency[e]
             if choice[e] == b or component[index["B", b]] == cu
-            and dist[u] + (0 if (e, b) in good else 1) == dist[index["B", b]]
+            and dist[u] + top - score[e, b] == dist[index["B", b]]
         }
         d = index["D", e]
         can_skip[e] = choice[e] is None or (component[d] == cu and dist[u] + big == dist[d])
@@ -143,7 +159,7 @@ def classify(adjacency, good, structure=False):
     mate = [-1] * len(names)
     for e in episodes:
         u = index["E", e]
-        for key, c in [(("B", b), 0 if (e, b) in good else 1) for b in adjacency[e]] + [(("D", e), big)]:
+        for key, c in [(("B", b), top - score[e, b]) for b in adjacency[e]] + [(("D", e), big)]:
             if key in place and dist[u] + c == dist[index[key]]:
                 pairs.append((place["E", e], place[key]))
                 if key[0] == "D":
@@ -193,11 +209,13 @@ def strongly_connected(graph):
     return label
 
 
-def enumerate_reference(adjacency, good):
+def enumerate_reference(adjacency, merit):
     """Exhaustive counterpart of classify() for small namespaces."""
     episodes = list(adjacency)
     seen = {e: set() for e in episodes}
-    best = (-1, -1)
+    days = sorted({merit[e, b][1] for e in episodes for b in adjacency[e]})
+    zero = (0,) * (len(days) + 1)
+    best = (-1, zero)
 
     def visit(i, used, picked, score):
         nonlocal best
@@ -216,7 +234,9 @@ def enumerate_reference(adjacency, good):
         visit(i + 1, used, picked + [None], score)
         for b in adjacency[e]:
             if b not in used:
-                visit(i + 1, used | {b}, picked + [b], score + ((e, b) in good))
+                good, day = merit[e, b]
+                bonus = (int(good),) + tuple(int(d == day) for d in days)
+                visit(i + 1, used | {b}, picked + [b], tuple(map(sum, zip(score, bonus))))
 
-    visit(0, frozenset(), [], 0)
+    visit(0, frozenset(), [], zero)
     return {e: seen[e] - {None} for e in episodes}, {e: None in seen[e] for e in episodes}

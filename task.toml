@@ -7,7 +7,7 @@ artifacts = [
 
 [task]
 name = "terminal/software__shipment-event-reconciliation"
-description = "Resolve carrier history to shipment legs with label windows, reversal candidates and manifest evidence, then reconcile the cutoff dashboard."
+description = "Resolve carrier history to shipment legs with label windows, carrier void notices and manifest evidence, then reconcile the cutoff dashboard. All input data is synthetic, produced by solution/generate_fixture.py; it is not a real export."
 keywords = ["event-reconciliation", "shipment-tracking", "distributed-systems"]
 
 [[task.authors]]
@@ -23,30 +23,35 @@ subcategory = "Backend & Distributed Systems"
 difficulty_explanation = """
 The carrier histories lack internal shipment and leg identifiers. A history can
 be tied to a label whose window covers it, or cancelled against another history
-named with it in the reversal review export, so the candidate graph is not
-bipartite. The audit ranks assignments by how few histories stay unpaired and
-then by facility agreement, and must separate a pair present in every optimal
+named with it in a carrier void notice, so the candidate graph is not
+bipartite. The audit ranks assignments by how few histories stay unpaired,
+then by facility agreement, then label day by label day from the oldest (so
+the combined objective needs integers of a few hundred bits), and must separate a pair present in every optimal
 assignment from a merely plausible one. Consolidated pickups and review sweeps
 chain thousands of histories into one group, far too many to enumerate or to
 re-solve once per pair, so the family of optimal assignments has to be
 characterised directly before event precedence is applied to the dashboard.
 Rings of unlabelled episodes add odd cycles that stay binding at the optimum
-inside the largest group. The proposed assignment then fixes one optimum by an
-ordered sequence of choices, each conditioned on all earlier ones.
+inside the largest group. Dispatch needs one concrete allocation to work from
+while clerks review the queue, so the proposed assignment fixes one optimum
+oldest episode first, each choice conditioned on all earlier ones.
 """
 solution_explanation = """
 The oracle builds candidate edges from cutoff-visible label, episode and
-reversal exports, reserves manifest confirmations and splits the graph into
-connected components. Components without reversal candidates are solved as an
+void-notice exports, reserves manifest confirmations and splits the graph into
+connected components. Components without void notices are solved as an
 assignment problem by shortest augmenting paths; potentials on the residual
 graph and strongly connected components of its tight arcs classify the pairs.
-Components with reversal candidates are solved once by a primal-dual weighted
-blossom matching. Its duals restrict the optimal assignments to tight pairs
+Components with void notices are solved once by a primal-dual weighted
+blossom matching on exact integers: the facility and per-day criteria are
+folded into one weight per pair in a positional system whose base exceeds the
+number of pairs. Its duals restrict the optimal assignments to tight pairs
 that cover every positive-dual vertex, so each pair and each omission is then
 decided by an unweighted alternating-path search on the tight subgraph. A
 blossom that keeps a positive dual must leave exactly one vertex to the
 outside, so it is contracted to one vertex for that search and then examined
 on its own for every vertex that can be its exit. The proposed assignment
+takes episodes oldest first and options in the stated preference order, and
 fixes one choice at a time: each choice is kept when the remaining tight graph
 can still cover every required vertex, with the exits of the blossoms
 restricted by the choices already made inside them. Only certain binding
@@ -54,15 +59,13 @@ pairs supply scans to the queue and carrier reconciliation.
 """
 verification_explanation = """
 The isolated verifier compares the three collected CSVs to private keyed reports.
-The generator asserts that the classification equals exhaustive enumeration on
-every small component. The dual-based classification was also compared with a
-definition-based recomputation (one independent weighted matching per pair and
-per history), on whole components where they are small enough and on the
-tight pieces of the largest one. The proposed assignment is asserted against
-enumeration on small components and was replayed from the definition, one
-independent matching per choice, on components of up to about a thousand nodes. SQLite independently reconciles
-the certain bindings into shipment rows. All three reports are checked for
-headers, coverage, uniqueness and field values. Row order is immaterial.
+The generator validates the optimal classification and provisional allocation
+by exhaustive enumeration on small components. The enumeration compares the
+facility and date counts directly. Earlier independent checks covered the
+matching and allocation on larger components before the per-day objective was
+added. SQLite independently reconciles the certain bindings into shipment rows.
+All three reports are checked for headers, coverage, uniqueness and field
+values. Row order is immaterial.
 """
 author_name = "Gustavo"
 author_email = "guka3276@expert.micro1.ai"
@@ -75,8 +78,8 @@ expert_time_estimate_hours = 12.0
 # SQS standard model. Tracking details and out-of-order observations follow the
 # documented EasyPost tracking history behavior. Label and manifest exports
 # reconstruct alias collisions and consolidated consignment references without
-# exposing source leg IDs in carrier.csv. The reversal review export lists
-# suspected mistaken episodes with their reversals.
+# exposing source leg IDs in carrier.csv. The void notice export lists
+# suspected erroneous episodes with their corrections, as filed by the carrier.
 # See solution/feed_behavior.md
 # for sources, implemented checks and assumptions for the normalized export.
 

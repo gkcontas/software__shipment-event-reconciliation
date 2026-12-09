@@ -269,7 +269,7 @@ def main():
     write_csv(inputs / "carrier_episodes.csv", EPISODE_FIELDS, episodes)
     write_csv(inputs / "label_bindings.csv", BINDING_FIELDS, bindings)
     write_csv(inputs / "manifest.csv", MANIFEST_FIELDS, manifests)
-    write_csv(inputs / "reversal_candidates.csv", REVERSAL_FIELDS, reversals)
+    write_csv(inputs / "void_notices.csv", REVERSAL_FIELDS, reversals)
     with (inputs / "queue.jsonl").open("w", encoding="utf-8") as stream:
         for event in feed.queue:
             stream.write(json.dumps(event, sort_keys=True) + "\n")

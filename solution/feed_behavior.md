@@ -56,11 +56,16 @@ its source leg. The cutoff audit considers visible historical and current
 labels together so an old attachment can constrain a newer one. The fixture
 reference classifies pairs over every optimal assignment per connected
 component (fewest unpaired histories first, then most facility-consistent
-binding pairs), checks the result against exhaustive enumeration on the small
+binding pairs, then most pairs on the oldest label day, then the next day, and
+so on, so the oldest labels are resolved first), checks the result against exhaustive enumeration on the small
 components, and then applies queue and carrier precedence to the binding pairs
 common to every optimum.
 
-Station review sweeps are modeled as a fourth export. A sweep covers a run of
+Carrier void notices are modeled as a fourth export. Each notice names two
+episodes a station review suspects to be an entry made in error and its
+correction, with a reason code: DUPLICATE_OPEN when both were opened at the
+same facility, MISROUTE_CORRECTION otherwise. The reason is descriptive only.
+Notices come from station review sweeps. A sweep covers a run of
 label rolls of one carrier, adds the mistaken episodes found there (they carry
 the tracking code of a nearby roll and have no scans) and lists every suspected
 mistake-and-reversal pair. One sweep per carrier covers most of its rolls, so a

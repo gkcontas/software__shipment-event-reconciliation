@@ -9,6 +9,8 @@ blossoms and then decides every pair by unweighted searches on tight pairs.
 import sys
 from collections import deque
 
+from optimal_links import lexicographic_scores
+
 sys.setrecursionlimit(100000)
 
 
@@ -691,23 +693,26 @@ def pick_in_order(count, by_level, required, mate, chain, inside, order, stay):
     return chosen
 
 
-def classify_general(episodes, bindings, links, cancels, choose=False):
+def classify_general(episodes, bindings, links, cancels, choose=False, opened=None):
     """Return (possible_bindings, possible_partners, can_skip) over all optima.
 
-    With choose=True a fourth value gives the proposed assignment: episodes in
-    ascending order each take their first still-possible partner (ascending
-    IDs, then staying unpaired).
+    With choose=True a fourth value gives the proposed assignment: episodes
+    from the oldest opened (opened maps episode -> opened_at; ties by ID) each
+    take their first still-possible option: facility-consistent bindings,
+    other bindings, reversal partners (each by ID), then staying unpaired.
 
-    links maps (episode, binding) -> True when the pair is facility-consistent;
+    links maps (episode, binding) -> (facility-consistent, label day);
     cancels is a set of frozenset({episode, episode}).  An optimum leaves the
-    fewest episodes unpaired and then has the most facility-consistent pairs.
+    fewest episodes unpaired, then has the most facility-consistent pairs, then
+    the most binding pairs on the earliest label day, then on the next day, ...
     """
     names = list(episodes) + list(bindings)
     number = {name: i for i, name in enumerate(names)}
-    count, unit = len(names), len(episodes) + 1
+    score, top = lexicographic_scores(len(episodes), links)
+    count, unit = len(names), (len(episodes) + 1) * (top + 1)
     weights = {}
-    for (e, b), consistent in links.items():
-        weights[number[e], number[b]] = unit + (1 if consistent else 0)
+    for (e, b), value in score.items():
+        weights[number[e], number[b]] = unit + value
     for pair in cancels:
         a, c = sorted(number[x] for x in pair)
         weights[a, c] = 2 * unit
@@ -832,9 +837,12 @@ def classify_general(episodes, bindings, links, cancels, choose=False):
     can_skip = {e: number[e] in exposable for e in episodes}
     if not choose:
         return possible, partners, can_skip
+    opened = opened or {}
     order = [
-        (number[e], [number[x] for x in sorted(possible[e] | partners[e])] + [None] * can_skip[e])
-        for e in sorted(episodes)
+        (number[e],
+         [number[b] for b in sorted(possible[e], key=lambda b: (not links[e, b][0], b))]
+         + [number[x] for x in sorted(partners[e])] + [None] * can_skip[e])
+        for e in sorted(episodes, key=lambda e: (opened.get(e, ""), e))
     ]
     required = {v for v in range(count) if dual[v] > 0}
     picked = pick_in_order(count, by_level, required, mate, chain, inside, order, {})
@@ -842,16 +850,18 @@ def classify_general(episodes, bindings, links, cancels, choose=False):
     return possible, partners, can_skip, proposal
 
 
-def enumerate_general(episodes, bindings, links, cancels):
+def enumerate_general(episodes, bindings, links, cancels, opened=None):
     """Exhaustive counterpart of classify_general() for small components."""
     order = list(episodes)
     options = {e: [] for e in order}
-    for (e, b), consistent in links.items():
-        options[e].append((b, 1, int(consistent)))
+    days = sorted({day for _, day in links.values()})
+    zero = (0,) * (len(days) + 1)
+    for (e, b), (good, day) in links.items():
+        options[e].append((b, 1, (int(good),) + tuple(int(d == day) for d in days)))
     for pair in cancels:
         a, c = sorted(pair, key=order.index)
-        options[a].append((c, 2, 0))
-    best = [(-1, -1)]
+        options[a].append((c, 2, zero))
+    best = [(-1, zero)]
     found = []
 
     def visit(i, used, covered, score, picked):
@@ -870,10 +880,10 @@ def enumerate_general(episodes, bindings, links, cancels):
         for other, gain, bonus in options[e]:
             if other not in used:
                 picked.append((e, other))
-                visit(i + 1, used | {e, other}, covered + gain, score + bonus, picked)
+                visit(i + 1, used | {e, other}, covered + gain, tuple(map(sum, zip(score, bonus))), picked)
                 picked.pop()
 
-    visit(0, frozenset(), 0, 0, [])
+    visit(0, frozenset(), 0, zero, [])
     possible = {e: set() for e in order}
     partners = {e: set() for e in order}
     skipped = {e: False for e in order}
@@ -899,11 +909,16 @@ def enumerate_general(episodes, bindings, links, cancels):
                 view[c] = a
         alive.append(view)
     proposal = {}
-    for e in sorted(order):
+    opened = opened or {}
+
+    def rank(e, x):
+        return (2, "") if x is None else (1, x) if x in possible else (0, not links[e, x][0], x)
+
+    for e in sorted(order, key=lambda e: (opened.get(e, ""), e)):
         if e in proposal:
             continue
         seen = {view.get(e) for view in alive}
-        pick = min(seen - {None}) if seen - {None} else None
+        pick = min(seen, key=lambda x: rank(e, x))
         proposal[e] = pick
         if pick in possible:
             proposal[pick] = e

@@ -11,7 +11,7 @@ from optimal_links import classify, enumerate_reference
 EPISODE_FIELDS = "episode_id carrier tracking_code opened_at opened_facility published_at".split()
 BINDING_FIELDS = "binding_id shipment_id leg_id carrier tracking_code valid_from valid_to published_at".split()
 MANIFEST_FIELDS = "manifest_id episode_id binding_id published_at".split()
-REVERSAL_FIELDS = "candidate_id episode_a episode_b published_at".split()
+REVERSAL_FIELDS = "notice_id carrier reason episode_a episode_b published_at".split()
 EXCEPTION_FIELDS = (
     "episode_id reason eligible_binding_ids possible_binding_ids possible_reversal_ids can_be_unmatched"
 ).split()
@@ -222,7 +222,11 @@ def build_identity_exports(rng, scans, shipments, extracted, extracted_cutoff, p
                 published = extracted_cutoff
             if published <= extracted:
                 reversals.append({
-                    "candidate_id": token("RV-", str(rng.getrandbits(96))), "episode_a": pair[0],
+                    "notice_id": token("VN-", str(rng.getrandbits(96))),
+                    "carrier": by_id[pair[0]]["carrier"],
+                    "reason": "DUPLICATE_OPEN" if by_id[pair[0]]["opened_facility"] == by_id[pair[1]]["opened_facility"]
+                    else "MISROUTE_CORRECTION",
+                    "episode_a": pair[0],
                     "episode_b": pair[1], "published_at": published,
                 })
 
@@ -256,11 +260,11 @@ def reference_links(episodes, bindings, manifests, reversals, cutoff, origin_of)
         if binding["published_at"] <= cutoff:
             labels[binding["carrier"], binding["tracking_code"]].append(binding)
 
-    candidates, good = {}, set()
+    candidates, good, opened_at = {}, set(), {}
     for namespace, observations in scopes.items():
         for episode in observations:
             e = episode["episode_id"]
-            opened = episode["opened_at"]
+            opened = opened_at[e] = episode["opened_at"]
             candidates[e] = {
                 b["binding_id"] for b in labels[namespace]
                 if b["valid_from"] <= opened and (not b["valid_to"] or opened < b["valid_to"])
@@ -301,21 +305,23 @@ def reference_links(episodes, bindings, manifests, reversals, cutoff, origin_of)
     resolved, exceptions, sizes, proposal = dict(pinned), [], [], dict(pinned)
     for members in components.values():
         used = sorted({b for e in members for b in free[e]})
-        links = {(e, b): (e, b) in good for e in members for b in free[e]}
+        links = {(e, b): ((e, b) in good, label_rows[b]["valid_from"][:10]) for e in members for b in free[e]}
         cancels = {frozenset((e, other)) for e in members for other in partners[e]}
         if cancels:
-            possible, undo, can_skip, picked = classify_general(members, used, links, cancels, choose=True)
+            possible, undo, can_skip, picked = classify_general(members, used, links, cancels, choose=True, opened=opened_at)
             sizes.append((len(members), len(used), len(cancels)))
         else:
             adjacency = {e: free[e] for e in members}
-            possible, can_skip, (names, pairs, required, mate, stay) = classify(adjacency, good, structure=True)
+            possible, can_skip, (names, pairs, required, mate, stay) = classify(adjacency, links, structure=True)
             undo = {e: set() for e in members}
             if len(members) <= 7:
-                assert (possible, can_skip) == enumerate_reference(adjacency, good)
+                assert (possible, can_skip) == enumerate_reference(adjacency, links)
             place = {name: i for i, name in enumerate(names)}
             order = [
-                (place["E", e], [place["B", b] for b in sorted(possible[e])] + [None] * can_skip[e])
-                for e in sorted(members)
+                (place["E", e],
+                 [place["B", b] for b in sorted(possible[e], key=lambda b: ((e, b) not in good, b))]
+                 + [None] * can_skip[e])
+                for e in sorted(members, key=lambda e: (opened_at[e], e))
             ]
             chosen = pick_in_order(
                 len(names), {None: pairs}, required, mate, [()] * len(names), {}, order,
@@ -324,7 +330,7 @@ def reference_links(episodes, bindings, manifests, reversals, cutoff, origin_of)
             picked = {e: None if chosen[place["E", e]] is None else names[chosen[place["E", e]]][1] for e in members}
             sizes.append((len(members), 0, 0))
         if len(members) <= 9:
-            assert (possible, undo, can_skip, picked) == enumerate_general(members, used, links, cancels)
+            assert (possible, undo, can_skip, picked) == enumerate_general(members, used, links, cancels, opened_at)
         proposal.update(picked)
         for e in members:
             options = possible[e]

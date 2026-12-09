@@ -11,11 +11,25 @@ from pathlib import Path
 sys.setrecursionlimit(100000)
 
 
-def solve_assignment(adjacency, good):
+def lexicographic_scores(size, merit):
+    """Fold (facility-consistent, label day) merits into one integer per pair.
+
+    A larger total means: more facility-consistent pairs, then more pairs on
+    the earliest label day, then on the next day, and so on.  size bounds the
+    number of pairs.  Returns (scores, highest single score).
+    """
+    days = sorted({day for _, day in merit.values()})
+    base, levels = size + 1, len(days)
+    power = {day: base ** (levels - 1 - i) for i, day in enumerate(days)}
+    scores = {pair: (base ** levels if good else 0) + power[day] for pair, (good, day) in merit.items()}
+    return scores, base ** levels + (base ** (levels - 1) if levels else 0)
+
+
+def solve_assignment(adjacency, score, top):
     """Return ({episode: binding or None}) for a lexicographically optimal assignment."""
     episodes = list(adjacency)
-    big = 2 * len(episodes) + 2
-    cost = {e: {b: 0 if (e, b) in good else 1 for b in adjacency[e]} for e in episodes}
+    big = (2 * len(episodes) + 2) * (top + 1)
+    cost = {e: {b: top - score[e, b] for b in adjacency[e]} for e in episodes}
     owner, choice = {}, {}
     for root in episodes:
         dist, parent = {root: 0}, {}
@@ -64,11 +78,11 @@ def solve_assignment(adjacency, good):
     return choice
 
 
-def classify(adjacency, good, structure=False):
+def classify(adjacency, merit, structure=False):
     """Return (possible, can_skip) over all optimal assignments.
 
     adjacency maps each free episode to its unreserved eligible bindings and
-    good is the set of facility-consistent (episode, binding) pairs.  With
+    merit maps (episode, binding) to (facility-consistent, label day).  With
     structure=True a third value describes the optimal assignments as a graph:
     (names, pairs, required, mate, stay).  An assignment is optimal exactly when
     it uses listed pairs only and covers every required vertex; stay[e] is the
@@ -77,8 +91,9 @@ def classify(adjacency, good, structure=False):
     episodes = list(adjacency)
     if not episodes:
         return ({}, {}, ([], [], set(), [], {})) if structure else ({}, {})
-    choice = solve_assignment(adjacency, good)
-    big = 2 * len(episodes) + 2
+    score, top = lexicographic_scores(len(episodes), {(e, b): merit[e, b] for e in episodes for b in adjacency[e]})
+    choice = solve_assignment(adjacency, score, top)
+    big = (2 * len(episodes) + 2) * (top + 1)
     index = {}
     for e in episodes:
         index["E", e] = len(index)
@@ -90,7 +105,7 @@ def classify(adjacency, good, structure=False):
     arcs = [[] for _ in range(sink + 1)]
     for e in episodes:
         u = index["E", e]
-        options = [(index["B", b], 0 if (e, b) in good else 1, b) for b in adjacency[e]]
+        options = [(index["B", b], top - score[e, b], b) for b in adjacency[e]]
         options.append((index["D", e], big, None))
         for v, c, b in options:
             if choice[e] == b:
@@ -126,7 +141,7 @@ def classify(adjacency, good, structure=False):
         possible[e] = {
             b for b in adjacency[e]
             if choice[e] == b or component[index["B", b]] == cu
-            and dist[u] + (0 if (e, b) in good else 1) == dist[index["B", b]]
+            and dist[u] + top - score[e, b] == dist[index["B", b]]
         }
         d = index["D", e]
         can_skip[e] = choice[e] is None or (component[d] == cu and dist[u] + big == dist[d])
@@ -145,7 +160,7 @@ def classify(adjacency, good, structure=False):
     mate = [-1] * len(names)
     for e in episodes:
         u = index["E", e]
-        for key, c in [(("B", b), 0 if (e, b) in good else 1) for b in adjacency[e]] + [(("D", e), big)]:
+        for key, c in [(("B", b), top - score[e, b]) for b in adjacency[e]] + [(("D", e), big)]:
             if key in place and dist[u] + c == dist[index[key]]:
                 pairs.append((place["E", e], place[key]))
                 if key[0] == "D":
@@ -874,23 +889,26 @@ def pick_in_order(count, by_level, required, mate, chain, inside, order, stay):
     return chosen
 
 
-def classify_general(episodes, bindings, links, cancels, choose=False):
+def classify_general(episodes, bindings, links, cancels, choose=False, opened=None):
     """Return (possible_bindings, possible_partners, can_skip) over all optima.
 
-    With choose=True a fourth value gives the proposed assignment: episodes in
-    ascending order each take their first still-possible partner (ascending
-    IDs, then staying unpaired).
+    With choose=True a fourth value gives the proposed assignment: episodes
+    from the oldest opened (opened maps episode -> opened_at; ties by ID) each
+    take their first still-possible option: facility-consistent bindings,
+    other bindings, reversal partners (each by ID), then staying unpaired.
 
-    links maps (episode, binding) -> True when the pair is facility-consistent;
+    links maps (episode, binding) -> (facility-consistent, label day);
     cancels is a set of frozenset({episode, episode}).  An optimum leaves the
-    fewest episodes unpaired and then has the most facility-consistent pairs.
+    fewest episodes unpaired, then has the most facility-consistent pairs, then
+    the most binding pairs on the earliest label day, then on the next day, ...
     """
     names = list(episodes) + list(bindings)
     number = {name: i for i, name in enumerate(names)}
-    count, unit = len(names), len(episodes) + 1
+    score, top = lexicographic_scores(len(episodes), links)
+    count, unit = len(names), (len(episodes) + 1) * (top + 1)
     weights = {}
-    for (e, b), consistent in links.items():
-        weights[number[e], number[b]] = unit + (1 if consistent else 0)
+    for (e, b), value in score.items():
+        weights[number[e], number[b]] = unit + value
     for pair in cancels:
         a, c = sorted(number[x] for x in pair)
         weights[a, c] = 2 * unit
@@ -1015,9 +1033,12 @@ def classify_general(episodes, bindings, links, cancels, choose=False):
     can_skip = {e: number[e] in exposable for e in episodes}
     if not choose:
         return possible, partners, can_skip
+    opened = opened or {}
     order = [
-        (number[e], [number[x] for x in sorted(possible[e] | partners[e])] + [None] * can_skip[e])
-        for e in sorted(episodes)
+        (number[e],
+         [number[b] for b in sorted(possible[e], key=lambda b: (not links[e, b][0], b))]
+         + [number[x] for x in sorted(partners[e])] + [None] * can_skip[e])
+        for e in sorted(episodes, key=lambda e: (opened.get(e, ""), e))
     ]
     required = {v for v in range(count) if dual[v] > 0}
     picked = pick_in_order(count, by_level, required, mate, chain, inside, order, {})
@@ -1060,10 +1081,11 @@ confirmed = {
     for row in read_csv("manifest.csv") if row["published_at"] <= cutoff
 }
 reserved = set(confirmed.values())
-eligible, good = {}, set()
+eligible, good, opened_at = {}, set(), {}
 for namespace, episodes in scopes.items():
     for episode in episodes:
         e, opened = episode["episode_id"], episode["opened_at"]
+        opened_at[e] = opened
         eligible[e] = {
             b["binding_id"] for b in labels[namespace]
             if b["valid_from"] <= opened and (not b["valid_to"] or opened < b["valid_to"])
@@ -1074,13 +1096,13 @@ for namespace, episodes in scopes.items():
         )
 free = {e: options - reserved for e, options in eligible.items() if e not in confirmed}
 partners = {e: set() for e in free}
-for row in read_csv("reversal_candidates.csv"):
+for row in read_csv("void_notices.csv"):
     a, c = row["episode_a"], row["episode_b"]
     if row["published_at"] <= cutoff and a in free and c in free:
         partners[a].add(c)
         partners[c].add(a)
 
-# Episodes interact only through shared free bindings and candidate rows.
+# Episodes interact only through shared free bindings and void notices.
 parent = {}
 
 
@@ -1104,17 +1126,21 @@ resolved, exceptions, proposal = dict(confirmed), [], dict(confirmed)
 for members in components.values():
     if any(partners[e] for e in members):
         used = sorted({b for e in members for b in free[e]})
-        links = {(e, b): (e, b) in good for e in members for b in free[e]}
+        links = {(e, b): ((e, b) in good, bindings[b]["valid_from"][:10]) for e in members for b in free[e]}
         cancels = {frozenset((e, other)) for e in members for other in partners[e]}
-        possible, undo, can_skip, picked = classify_general(members, used, links, cancels, choose=True)
+        possible, undo, can_skip, picked = classify_general(members, used, links, cancels, choose=True, opened=opened_at)
     else:
         possible, can_skip, (names, pairs, required, mate, stay) = classify(
-            {e: free[e] for e in members}, good, structure=True)
+            {e: free[e] for e in members},
+            {(e, b): ((e, b) in good, bindings[b]["valid_from"][:10]) for e in members for b in free[e]},
+            structure=True)
         undo = {e: () for e in members}
         place = {name: i for i, name in enumerate(names)}
         order = [
-            (place["E", e], [place["B", b] for b in sorted(possible[e])] + [None] * can_skip[e])
-            for e in sorted(members)
+            (place["E", e],
+             [place["B", b] for b in sorted(possible[e], key=lambda b: ((e, b) not in good, b))]
+             + [None] * can_skip[e])
+            for e in sorted(members, key=lambda e: (opened_at[e], e))
         ]
         chosen = pick_in_order(
             len(names), {None: pairs}, required, mate, [()] * len(names), {}, order,
