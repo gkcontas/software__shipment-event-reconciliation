@@ -89,7 +89,7 @@ environment_mode = "separate"
 
 [agent]
 user = "analyst"
-timeout_sec = 1800
+timeout_sec = 7200
 
 [environment]
 build_timeout_sec = 600
