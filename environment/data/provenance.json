@@ -1,47 +1,25 @@
 {
-  "cutoff": "2025-04-14T10:58:00Z",
-  "event_cohorts": {
+  "attribution": "Eduard J. Alvarez-Palau, Universitat Oberta de Catalunya, URBANE Barcelona Living Lab",
+  "changes": "Minimized, aliased, normalized UTC and Europe/Madrid. recorded_at uses ObjectId seconds as a proxy.",
+  "cohorts": {
     "operations": 360,
     "test": 1059
   },
-  "exercises": {
-    "CP-00009": "test_withdrawal",
-    "CP-00010": "duplicate_void",
-    "CP-00011": "stale_leg",
-    "CP-00012": "expired_label",
-    "CP-00133": "missing_original",
-    "CP-00134": "wrong_authority",
-    "CP-00135": "wrong_carrier",
-    "CP-00136": "different_capture",
-    "CP-00137": "bad_backlink",
-    "CP-00138": "missing_replacement",
-    "CP-00139": "missing_declaration",
-    "CP-00140": "blank_capture",
-    "CP-00141": "repaired_capture",
-    "CP-00142": "void_replacement",
-    "CP-00358": "broken_ancestor",
-    "CP-00359": "late_revision",
-    "CP-00360": "wrong_status"
-  },
-  "exports": {
-    "carrier.csv": "2944fbedb06f9adbb4763c29721903f22e3261401b9ca2d77d507ce6f5176031",
-    "carrier_corrections.csv": "0339d5a0446678fedee79df0b098795bd9cfc1216b6def74bd6fb8591fc351e1",
-    "carrier_episodes.csv": "7fd4637e59ea2bbda3dda1cc023b51f926f6af5d3160bf6f8528bb69c27acacf",
-    "label_bindings.csv": "31516c55d24dc9af206b379ceaf25e09f3e9789ff072997d710888e145171ac4",
-    "manifest.csv": "ca61dc83ff160dde54278c9634c5ae593c0893a2e498c5a542a4a222345dca98",
-    "queue.jsonl": "be2df393589adfaf5816614c2b1510515f8950bd28cff160e37f7c0d25b8172a",
-    "receipts.csv": "28e7430c91b90fd8a8d91afe7c89221172e270b7082de7b5800d34e5ceeec630",
+  "exports_sha256": {
+    "receipts.csv": "9fce5e3709909c175f616791a6673645e5b9fba9735a4368f90686d8b06b151c",
     "run.json": "d3dad1f5ec26fa275230fd297d9626fefc3a4cf4eaf78d0940a06f0628336067",
-    "snapshot.csv": "0421c2f2a5cd145aa62f0882f58c698d27890f2fdafef5f2167359dd590ba8e7",
     "weekly_stops.csv": "3b9d87f98f8349aca27c433a6703146dc413afdc117d65e3c6f3dd6053fee58e"
   },
-  "minimized_sha256": "4c2a56f4f51f9a0376f577e5f195a4a63c53ff43990c07ae7fdb4ea1fe086484",
-  "modeled": "Dispatch ledger, label release, legacy routing, corrections and transport",
-  "processed_events": 1419,
-  "shuffle_seed": 118231,
+  "extracts_sha256": {
+    "urbane_events.csv": "4c2a56f4f51f9a0376f577e5f195a4a63c53ff43990c07ae7fdb4ea1fe086484",
+    "urbane_stops.csv": "c56cbc2b080d1c017656479700c5e2761ef8b1f32319008aefa8467e1371efe2"
+  },
+  "license": "CC BY 4.0",
+  "order_shuffle_seed": 13098,
   "source": "https://doi.org/10.5281/zenodo.18417198",
-  "weekly_md5": "30c498808666e581104aeb437379f419",
-  "weekly_minimized_sha256": "c56cbc2b080d1c017656479700c5e2761ef8b1f32319008aefa8467e1371efe2",
-  "weekly_stops": 280,
-  "workbook_md5": "f0d39397429c5ba532727904fadac5c9"
+  "stops": 280,
+  "workbook_md5": {
+    "URBANE_BCL_LL_Data.xlsx": "30c498808666e581104aeb437379f419",
+    "URBANE_BCL_LL_Data_(Raw).xlsx": "f0d39397429c5ba532727904fadac5c9"
+  }
 }
