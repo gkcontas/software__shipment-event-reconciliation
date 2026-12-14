@@ -5,7 +5,7 @@ artifacts = [
 
 [task]
 name = "terminal/software__shipment-event-reconciliation"
-description = "Build a restartable Barcelona RFID reconciliation tool. Recover dashboard evidence and correction holds at historical cuts, and audit dates on undated delivery stops across operational and test cohorts."
+description = "Build a restartable Barcelona RFID reconciliation tool. Recover historical shipment evidence and gaps in tag custody, then audit weekly dates and sensitivity to field tests and missing observations."
 keywords = ["event-reconciliation", "shipment-tracking", "distributed-systems"]
 
 [[task.authors]]
@@ -19,24 +19,24 @@ task_id = "13098"
 category = "Software"
 subcategory = "Backend & Distributed Systems"
 difficulty_explanation = """
-Late messages can change an earlier shipment or reopen a corrected hold.
+A late intake can change the evidence for several later reuses of the same tag.
 A delivery can also change the date inferred for another tag on the route.
 Overlapping batches, two independent cutoffs and separate cohort histories
 must remain consistent across process restarts.
 """
 solution_explanation = """
-Persist all deliveries, rebuild knowledge at the requested cut, validate
-each correction chain against observed receipts and reconstruct continuous
-desk issues. Replay terminal receipts by route and recompute each stop's
-independent date support whenever another tag contributes evidence.
+Store every receipt and replay each query in arrival order after applying
+the effective cutoff. Rebuild intake neighbors and open predecessors for
+affected tags. Compare separate and combined route votes and recompute
+date support when excluding individual tags. Keep complete issue histories.
 """
 verification_explanation = """
 The isolated verifier runs the submitted Python file repeatedly under an
 unprivileged account on overlapping, reordered and empty batches. It checks
 all fields of three reports against independent SQLite and Python keys.
 The two URBANE Barcelona Living Lab workbooks (10.5281/zenodo.18417198,
-CC BY 4.0) ground the receipts and weekly stops. Dispatch, corrections,
-publication schedules and the weekly review thresholds are modeled.
+CC BY 4.0) supply every receipt and stop. Arrival uses ObjectId time as a proxy.
+The two-vote threshold and five-minute window are local audit rules.
 See solution/feed_behavior.md for extraction and validation details.
 """
 author_name = "Gustavo"
