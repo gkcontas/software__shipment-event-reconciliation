@@ -55,12 +55,12 @@ def verify_package(archive, work, session=None):
     if captured != inputs:
         raise ValueError("Pre-agent analyst view differs from ZIP")
     # Remove all exported files before rebuilding. The only retained input
-    # is the minimized source under solution/. The guide is hand-written.
+    # is the minimized source under solution/. The guide is static.
     (replay / DATA).rename(work / "captured-data")
     subprocess.run([sys.executable, "-B", "tests/test_verifier.py"], cwd=replay, check=True)
     subprocess.run([sys.executable, "-B", "solution/generate_fixture.py"], cwd=replay, check=True)
     generated = {p.relative_to(replay) for p in (replay / DATA).iterdir()}
-    if generated != {DATA / name for name in inputs if name != "carrier_workflow.md"}:
+    if generated != {DATA / name for name in inputs if name != "receipt_audit.md"}:
         raise ValueError("Unexpected file list on replay")
     generated.add(Path("tests/cases.json"))
     generated.update(p.relative_to(replay) for p in (replay/"tests/gold").glob("*.csv"))
@@ -91,6 +91,23 @@ if __name__ == "__main__":
         subprocess.run(["rv", "submit", "--yes", "--parent-dir", str(work)], cwd=ROOT, check=True)
         archive = work / f"{ROOT.name}.zip"
         verify_package(archive, work, args.session)
-        for path in (archive, work / "verification.json"):
-            os.replace(path, dest / path.name)
+        # The original RV export is private staging material. Allow only task files.
+        clean = work / "task.zip"
+        manifest = json.loads((work / "verification.json").read_text())
+        with ZipFile(archive) as src, ZipFile(clean, "w") as z:
+            for name in manifest["packaged_sha256"]:
+                if {".git",".rv"} & set(Path(name).parts):
+                    raise ValueError(name)
+                member = ROOT.name + "/" + name
+                z.writestr(src.getinfo(member), src.read(member))
+        with ZipFile(clean) as z:
+            assert z.testzip() is None
+            for name,digest in manifest["packaged_sha256"].items():
+                assert sha(z.read(ROOT.name+"/"+name)) == digest
+        manifest["raw_rv_sha256"]=manifest["archive_sha256"]
+        manifest["archive_sha256"]=sha(clean.read_bytes())
+        (work / "verification.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+        os.replace(archive, dest / "private-rv.zip")
+        os.replace(clean, dest / archive.name)
+        os.replace(work / "verification.json", dest / "verification.json")
         print(f"Verified package and pre-agent file hashes in {dest}")

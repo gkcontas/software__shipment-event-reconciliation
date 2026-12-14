@@ -3,3 +3,4 @@
 /.rv-evidence-backup/
 
 *.zip
+/rv-package.sh
