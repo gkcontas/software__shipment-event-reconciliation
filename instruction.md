@@ -1,45 +1,36 @@
-Update shipment statuses as of the "cutoff" in "run.json". Inputs are in "/app/data/" (generated data). Outputs are UTF-8 CSVs in "/app/output/" with the headers below. Ignore any row with published_at after the cutoff (not visible).
+Barcelona dispatch needs a restartable RFID reconciliation tool. Audit undated weekly stops separately so field tests cannot silently distort operational results.
 
-For each "snapshot.csv" shipment, among its events in "queue.jsonl" with received_at up to the cutoff and seq above its last_seq, the highest seq replaces leg_id, lifecycle and lifecycle_at.
+Deliver /app/output/reconcile.py (self-contained Python 3.12 standard library). Each invocation runs python3 -I -B reconcile.py --input DIR --state DIR --output DIR. Example inputs in /app/data/. Persist the union of delivered rows in state across processes. Each input directory contains run.json and the nine feeds. State starts empty. Batches may overlap, repeat, arrive unordered or be empty. snapshot.csv and weekly_stops.csv repeat unchanged. Replace three UTF-8 CSVs in --output per invocation, any row order, headers below.
 
-An episode (carrier_episodes.csv) can use a binding (label_bindings.csv) with the same carrier and tracking_code when its opened_at is at or after valid_from and, if valid_to is set, before valid_to.
+run.json supplies inclusive UTC known_at and effective_at, both rewindable. Use YYYY-MM-DDTHH:MM:SSZ. Knowledge starts at published_at (queue.jsonl received_at, receipts.csv recorded_at). Apply simultaneous arrivals together. Replay accumulated knowledge chronologically through known_at. effective_at caps only lifecycle_at and occurred_at for shipment results and weekly evidence. Clerk history uses knowledge alone.
 
-manifest.csv pairs are confirmed: fixed, bindings taken.
+reconciled_shipments.csv
+shipment_id,leg_id,status,status_at,evidence_id,needs_update,binding_id,observed_status,observed_capture
 
-Carriers file a void notice (void_notices.csv: episode_a, episode_b) when two episodes look like a mistaken entry and its correction. Such a reversal pair needs no binding; notices can overlap. A notice counts only if both episodes are visible and neither is in a manifest pair.
+Per snapshot shipment with lifecycle_at<=effective_at, highest known effective queue seq above last_seq replaces leg_id,lifecycle,lifecycle_at. Observed fields independently report latest known effective receipt for that shipment by (occurred_at,capture_id), blanks if absent.
 
-An assignment pairs up the rest: episodes with usable bindings, and reversal pairs from counting notices. Nothing can be in two pairs. A binding pair is facility-consistent when the episode's opened_facility equals the origin_facility of the binding's shipment in snapshot.csv.
+Known carrier_episodes.csv episodes claim known label_bindings.csv bindings matching carrier and tracking_code where valid_from<=opened_at<valid_to (blank end unbounded). Reserve known manifest.csv pairs with both endpoints known. Otherwise require one free candidate claimed by no other unconfirmed episode.
 
-An assignment is optimal when it leaves the fewest episodes unpaired, then has the most facility-consistent pairs, then the most binding pairs whose valid_from is on the earliest date, then on the next date, and so on. A pair is certain when every optimal assignment has it.
+carrier.csv scans become visible when both scan and episode are known. The episode supplies carrier. Highest known revision wins, including VOID for identity. Each known carrier_corrections.csv declaration withdraws its own carrier's original even when defective. Check in order:
 
-A scan in carrier.csv gets shipment_id and leg_id from its episode's binding, only when that pair is confirmed or certain. Per scan_id keep the highest revision; if VOID, drop the scan.
+MISSING_ORIGINAL if absent.
+EVIDENCE_MISMATCH for wrong original carrier.
+MISSING_REPLACEMENT if named corrective_scan_id absent. Blank means withdrawal only.
+EVIDENCE_MISMATCH for replacement carrier mismatch, replaces_scan_id not pointing to original or unequal/blank capture_ids.
 
-Only "DISPATCHED" shipments use scans. Among UPSERT scans for its leg_id with occurred_at at or after lifecycle_at, pick the latest occurred_at, then the highest carrier_event_seq.
+Only DISPATCHED accepts unwithdrawn current-leg UPSERTs with occurred_at>=lifecycle_at and a known effective receipt matching shipment_id, capture_id, episode tracking_code, status and occurred_at. Require issue-free declarations along every backlink to root, including withdrawn ancestors. Maximize (occurred_at,carrier_event_seq). Report status,occurred_at,scan_id@revision,binding_id. Otherwise use lifecycle (DISPATCHED becomes IN_TRANSIT),lifecycle_at,event_id or SNAPSHOT, blank binding. needs_update=1 for status differing from reported_status, otherwise 0.
 
-"reconciled_shipments.csv", one line per snapshot shipment:
+clerk_queue.csv
+entity_id,kind,reason,related_ids,opened_at,closed_at
 
-"shipment_id,leg_id,status,status_at,evidence_id,needs_update,binding_id"
+EPISODE at known_at: unresolved episode_id, UNRESOLVED_BINDING, lexically sorted eligible binding IDs including reserved (NO_BINDING if none), blank times.
+DECLARATION: declaration_id, issue above, original_scan_id then corrective_scan_id if present.
+SCAN: UPSERT scan_id missing its carrier's declaration naming its exact nonblank backlink pair, MISSING_DECLARATION, replaces_scan_id.
+Join IDs with |. Track identical issues and references independently of binding.
 
-With a scan: its status, occurred_at, scan_id@revision and binding_id. Without: status and status_at from lifecycle and lifecycle_at (DISPATCHED becomes IN_TRANSIT), evidence_id is the chosen queue event_id or SNAPSHOT, binding_id empty. needs_update is 1 when status differs from reported_status, else 0.
+stop_audit.csv
+stop_id,opened_at,closed_at,operations,test,combined,contaminated
 
-"unmatched_episodes.csv" is the clerks' review queue, one line per visible episode without a confirmed or certain binding pair:
+Per stop, replay each cohort separately and together. Match known effective DELIVERED/NOT_DELIVERED receipts by tag within 300 seconds inclusive of local_time (HH:MM:00 versus local_at time). NO_TIME if blank, NO_MATCH without candidates. Rank every matching local date across the route by distinct other tags matching their own stops, even dates without this tag. LOW_SUPPORT below two, then TIE for shared lead, OTHER_DAY if winner lacks this stop, otherwise YYYY-MM-DD. contaminated=1 when combined differs from operations, else 0.
 
-"episode_id,reason,eligible_binding_ids,possible_binding_ids,possible_reversal_ids,can_be_unmatched"
-
-eligible_binding_ids: bindings it can use, including ones the manifest took.
-
-possible_binding_ids, possible_reversal_ids: bindings and episodes it is paired with in some optimal assignment.
-
-can_be_unmatched: 1 if some optimal assignment leaves it unpaired, else 0.
-
-reason: "NO_CANDIDATE" with no eligible bindings and no counting notices; otherwise "BLOCKED" if no optimal assignment pairs it, "REVERSED" if every one puts it in a reversal pair, else "AMBIGUOUS".
-
-ID lists: sorted as text, joined with "|".
-
-"proposed_assignment.csv" is dispatch's provisional allocation, one line per visible episode:
-
-"episode_id,partner_id"
-
-Manifest episodes keep their binding. The rest show one optimal assignment, built oldest opened_at first (ties by episode_id). An episode already paired earlier keeps that partner. Otherwise it takes its first option that some optimal assignment allows given every earlier choice. Options in order: facility-consistent bindings, other bindings, reversal partners, staying unpaired; ties by ID.
-
-partner_id is the partner's ID, or blank.
+For both histories, emit maximal unchanged intervals including closed ones. Open at onset, close at change or disappearance. Leave ongoing ends and initial stop starts blank. Include every stop before its first match.

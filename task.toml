@@ -1,13 +1,11 @@
 schema_version = "1.1"
 artifacts = [
-    {source = "/app/output/reconciled_shipments.csv", destination = "reconciled_shipments.csv"},
-    {source = "/app/output/unmatched_episodes.csv", destination = "unmatched_episodes.csv"},
-    {source = "/app/output/proposed_assignment.csv", destination = "proposed_assignment.csv"},
+    {source = "/app/output/reconcile.py", destination = "reconcile.py"},
 ]
 
 [task]
 name = "terminal/software__shipment-event-reconciliation"
-description = "Resolve carrier history to shipment legs with label windows, carrier void notices and manifest evidence, then reconcile the cutoff dashboard. All input data is synthetic, produced by solution/generate_fixture.py; it is not a real export."
+description = "Build a restartable Barcelona RFID reconciliation tool. Recover dashboard evidence and correction holds at historical cuts, and audit dates on undated delivery stops across operational and test cohorts."
 keywords = ["event-reconciliation", "shipment-tracking", "distributed-systems"]
 
 [[task.authors]]
@@ -21,70 +19,33 @@ task_id = "13098"
 category = "Software"
 subcategory = "Backend & Distributed Systems"
 difficulty_explanation = """
-The carrier histories lack internal shipment and leg identifiers. A history can
-be tied to a label whose window covers it, or cancelled against another history
-named with it in a carrier void notice, so the candidate graph is not
-bipartite. The audit ranks assignments by how few histories stay unpaired,
-then by facility agreement, then label day by label day from the oldest (so
-the combined objective needs integers of a few hundred bits), and must separate a pair present in every optimal
-assignment from a merely plausible one. Consolidated pickups and review sweeps
-chain thousands of histories into one group, far too many to enumerate or to
-re-solve once per pair, so the family of optimal assignments has to be
-characterised directly before event precedence is applied to the dashboard.
-Rings of unlabelled episodes add odd cycles that stay binding at the optimum
-inside the largest group. Dispatch needs one concrete allocation to work from
-while clerks review the queue, so the proposed assignment fixes one optimum
-oldest episode first, each choice conditioned on all earlier ones.
+Late messages can change an earlier shipment or reopen a corrected hold.
+A delivery can also change the date inferred for another tag on the route.
+Overlapping batches, two independent cutoffs and separate cohort histories
+must remain consistent across process restarts.
 """
 solution_explanation = """
-The oracle builds candidate edges from cutoff-visible label, episode and
-void-notice exports, reserves manifest confirmations and splits the graph into
-connected components. Components without void notices are solved as an
-assignment problem by shortest augmenting paths; potentials on the residual
-graph and strongly connected components of its tight arcs classify the pairs.
-Components with void notices are solved once by a primal-dual weighted
-blossom matching on exact integers: the facility and per-day criteria are
-folded into one weight per pair in a positional system whose base exceeds the
-number of pairs. Its duals restrict the optimal assignments to tight pairs
-that cover every positive-dual vertex, so each pair and each omission is then
-decided by an unweighted alternating-path search on the tight subgraph. A
-blossom that keeps a positive dual must leave exactly one vertex to the
-outside, so it is contracted to one vertex for that search and then examined
-on its own for every vertex that can be its exit. The proposed assignment
-takes episodes oldest first and options in the stated preference order, and
-fixes one choice at a time: each choice is kept when the remaining tight graph
-can still cover every required vertex, with the exits of the blossoms
-restricted by the choices already made inside them. Only certain binding
-pairs supply scans to the queue and carrier reconciliation.
+Persist all deliveries, rebuild knowledge at the requested cut, validate
+each correction chain against observed receipts and reconstruct continuous
+desk issues. Replay terminal receipts by route and recompute each stop's
+independent date support whenever another tag contributes evidence.
 """
 verification_explanation = """
-The isolated verifier compares the three collected CSVs to private keyed reports.
-The generator validates the optimal classification and provisional allocation
-by exhaustive enumeration on small components. The enumeration compares the
-facility and date counts directly. Earlier independent checks covered the
-matching and allocation on larger components before the per-day objective was
-added. SQLite independently reconciles the certain bindings into shipment rows.
-All three reports are checked for headers, coverage, uniqueness and field
-values. Row order is immaterial.
+The isolated verifier runs the submitted Python file repeatedly under an
+unprivileged account on overlapping, reordered and empty batches. It checks
+all fields of three reports against independent SQLite and Python keys.
+The two URBANE Barcelona Living Lab workbooks (10.5281/zenodo.18417198,
+CC BY 4.0) ground the receipts and weekly stops. Dispatch, corrections,
+publication schedules and the weekly review thresholds are modeled.
+See solution/feed_behavior.md for extraction and validation details.
 """
 author_name = "Gustavo"
 author_email = "guka3276@expert.micro1.ai"
 tags = ["reconciliation", "event-replay"]
 expert_time_estimate_hours = 12.0
 
-# Original synthetic reconstruction over 21 shipping days. The ledger, queue
-# receipts, carrier history and dashboard watermarks are modeled independently
-# of the desired report. Queue semantics follow the documented at-least-once
-# SQS standard model. Tracking details and out-of-order observations follow the
-# documented EasyPost tracking history behavior. Label and manifest exports
-# reconstruct alias collisions and consolidated consignment references without
-# exposing source leg IDs in carrier.csv. The void notice export lists
-# suspected erroneous episodes with their corrections, as filed by the carrier.
-# See solution/feed_behavior.md
-# for sources, implemented checks and assumptions for the normalized export.
-
 [verifier]
-timeout_sec = 120
+timeout_sec = 300
 environment_mode = "separate"
 
 [agent]
