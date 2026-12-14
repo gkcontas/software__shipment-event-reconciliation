@@ -2,6 +2,7 @@
 set -euo pipefail
 
 mkdir -p /logs/verifier
+chmod 0700 /tests /logs/verifier
 set +e
 /usr/local/bin/python3 -I /tests/test_outputs.py
 if [ $? -eq 0 ]; then
