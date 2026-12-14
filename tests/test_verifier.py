@@ -8,9 +8,9 @@ from test_outputs import STOP_COLUMNS, CLERK_COLUMNS, SHIPMENT_COLUMNS, compare_
 
 FIRST = "2025-04-14T10:54:00Z"
 SECOND = "2025-04-14T10:56:00Z"
-SHIPMENT = ("SH-1", "LG-1", "DELIVERED", FIRST, "SC-2@2", "1", "LB-1", "DELIVERED", "CP-1")
-HOLD = ("CD-1", "DECLARATION", "MISSING_REPLACEMENT", "SC-1|SC-2", FIRST, SECOND)
-CONFLICT = ("CD-1", "DECLARATION", "EVIDENCE_MISMATCH", "SC-1|SC-2", SECOND, "")
+SHIPMENT = ("SH-1","operations","TG-1","LOADED",FIRST,"CP-2","CP-1","CP-2","","SH-2")
+HOLD = ("SH-1","SHIPMENT","MISSING_LOAD","CP-1",FIRST,SECOND)
+CONFLICT = ("SH-1","SHIPMENT","MISSING_OUTCOME","CP-1|CP-2",SECOND,"")
 
 
 class ReportComparisonTests(unittest.TestCase):
@@ -55,10 +55,10 @@ class ReportComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "differs"):
             self.compare(CLERK_COLUMNS, [HOLD], [(*HOLD[:-1], "")])
 
-    def test_rejects_wrong_evidence_revision(self):
-        """The correct status cannot compensate for a stale scan revision."""
+    def test_rejects_wrong_capture(self):
+        """The correct status cannot compensate for a stale capture."""
         with self.assertRaisesRegex(AssertionError, "differs"):
-            self.compare(SHIPMENT_COLUMNS, [SHIPMENT], [(*SHIPMENT[:4], "SC-2@1", *SHIPMENT[5:])])
+            self.compare(SHIPMENT_COLUMNS, [SHIPMENT], [(*SHIPMENT[:5], "CP-1", *SHIPMENT[6:])])
 
     def test_rejects_unknown_shipment(self):
         """Swapping IDs while preserving the row count must fail."""
@@ -79,23 +79,39 @@ class ReportComparisonTests(unittest.TestCase):
 
     def test_stop_retraction(self):
         """A terminal decision alone cannot replace a prior date and its retraction."""
-        first=("P-1","",FIRST,"NO_MATCH","NO_MATCH","NO_MATCH","0")
-        second=("P-1",FIRST,SECOND,"NO_MATCH","NO_MATCH","2025-03-01","1")
-        last=("P-1",SECOND,"","NO_MATCH","NO_MATCH","TIE","1")
+        first=("P-1","",FIRST,"NO_MATCH","NO_MATCH","NO_MATCH","0","")
+        second=("P-1",FIRST,SECOND,"NO_MATCH","NO_MATCH","2025-03-01","1","")
+        last=("P-1",SECOND,"","NO_MATCH","NO_MATCH","TIE","1","")
         self.compare(STOP_COLUMNS,[first,second,last],[last,first,second])
         with self.assertRaisesRegex(AssertionError,"Missing"):
             self.compare(STOP_COLUMNS,[first,second,last],[first,last])
 
     def test_stop_contamination(self):
         """A mixed result differing from the operational one must be marked."""
-        row=("P-1",FIRST,"","NO_MATCH","NO_MATCH","2025-03-01","1")
+        row=("P-1",FIRST,"","NO_MATCH","NO_MATCH","2025-03-01","1","")
         with self.assertRaisesRegex(AssertionError,"differs"):
-            self.compare(STOP_COLUMNS,[row],[(*row[:-1],"0")])
+            self.compare(STOP_COLUMNS,[row],[(*row[:-2],"0","")])
 
-    def test_observed_capture(self):
-        """The underlying receipt is independently required even for fallback states."""
+    def test_neighbor(self):
+        """A missing successor changes the tag chain."""
         with self.assertRaisesRegex(AssertionError,"differs"):
             self.compare(SHIPMENT_COLUMNS,[SHIPMENT],[(*SHIPMENT[:-1],"")])
+
+    def test_parallel_issue(self):
+        """Shipment and reuse may open together."""
+        reuse=("SH-1","REUSE","OPEN_PREDECESSORS","CP-0|CP-1",FIRST,"")
+        self.compare(CLERK_COLUMNS,[HOLD,reuse],[reuse,HOLD])
+
+    def test_support(self):
+        """A date alone loses the evidence for its sensitivity."""
+        row=("P-1",FIRST,"","2025-04-10","NO_MATCH","2025-04-10","0","TG-1|TG-4")
+        with self.assertRaisesRegex(AssertionError,"differs"):
+            self.compare(STOP_COLUMNS,[row],[(*row[:-1],"TG-4")])
+
+    def test_evidence_order(self):
+        """Intake order, even when IDs differ, must survive serialization."""
+        with self.assertRaisesRegex(AssertionError,"differs"):
+            self.compare(CLERK_COLUMNS,[CONFLICT],[(*CONFLICT[:3],"CP-2|CP-1",SECOND,"")])
 
     def test_header_only(self):
         """An empty clerk ledger at a partial batch is valid."""

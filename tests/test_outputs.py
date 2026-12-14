@@ -10,8 +10,8 @@ import tempfile
 from pathlib import Path
 
 
-SHIPMENT_COLUMNS = ("shipment_id", "leg_id", "status", "status_at", "evidence_id", "needs_update", "binding_id", "observed_status", "observed_capture")
-STOP_COLUMNS = ("stop_id","opened_at","closed_at","operations","test","combined","contaminated")
+SHIPMENT_COLUMNS = tuple("shipment_id cohort tracking_code status status_at evidence_id warehouse_id load_id previous_shipment_id next_shipment_id".split())
+STOP_COLUMNS = ("stop_id","opened_at","closed_at","operations","test","combined","contaminated","critical_tags")
 CLERK_COLUMNS = ("entity_id", "kind", "reason", "related_ids", "opened_at", "closed_at")
 TESTS = Path(__file__).parent
 OUTPUT = Path("/app/output")
@@ -31,7 +31,7 @@ def read_report(path, columns, known_ids=None):
                 continue
             if len(row) != len(columns):
                 raise ValueError("A CSV row has the wrong number of columns")
-            row_id = (row[0], row[4]) if columns == CLERK_COLUMNS else (row[0], row[1]) if columns == STOP_COLUMNS else row[0]
+            row_id = (row[0], row[1], row[4]) if columns == CLERK_COLUMNS else (row[0], row[1]) if columns == STOP_COLUMNS else row[0]
             if known_ids is not None and row_id not in known_ids:
                 raise ValueError("Unexpected row ID")
             if row_id in parsed:
@@ -57,13 +57,9 @@ def materialize(base, payload, case):
         rows=payload["tables"][key]
         indices=case["rows"].get(key,range(len(rows)))
         with (base/name).open("w",encoding="utf-8",newline="") as stream:
-            if name.endswith("jsonl"):
-                for index in indices:
-                    stream.write(json.dumps(rows[index])+"\n")
-            else:
-                writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
-                writer.writeheader()
-                writer.writerows(rows[i] for i in indices)
+            writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows[i] for i in indices)
     for path in base.iterdir():
         path.chmod(0o444)
     base.chmod(0o755)
