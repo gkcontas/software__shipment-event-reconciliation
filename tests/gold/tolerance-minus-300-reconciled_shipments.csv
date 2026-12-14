@@ -1,0 +1,4 @@
+shipment_id,cohort,tracking_code,status,status_at,evidence_id,warehouse_id,load_id,previous_shipment_id,next_shipment_id
+SH-00391,test,TG-00046,DELIVERED,2025-04-01T15:05:00Z,CP-00877,,,,
+SH-00393,test,TG-00024,DELIVERED,2025-04-01T14:35:00Z,CP-00872,,,,
+SH-00420,test,TG-00034,DELIVERED,2025-04-01T14:32:21Z,CP-00871,,,,

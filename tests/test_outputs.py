@@ -54,7 +54,7 @@ def materialize(base, payload, case):
     base.mkdir(mode=0o755)
     (base/"run.json").write_text(json.dumps(case["query"]))
     for key,name in payload["files"].items():
-        rows=payload["tables"][key]
+        rows=case.get("tables",{}).get(key,payload["tables"][key])
         indices=case["rows"].get(key,range(len(rows)))
         with (base/name).open("w",encoding="utf-8",newline="") as stream:
             writer=csv.DictWriter(stream,fieldnames=list(rows[0]))

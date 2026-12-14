@@ -1,0 +1,4 @@
+shipment_id,cohort,tracking_code,status,status_at,evidence_id,warehouse_id,load_id,previous_shipment_id,next_shipment_id
+SH-00578,operations,TG-00084,DELIVERED,2025-04-10T14:26:35Z,CP-01220,,,,
+SH-00579,operations,TG-00040,DELIVERED,2025-04-10T14:28:58Z,CP-01221,,,,
+SH-00583,operations,TG-00031,DELIVERED,2025-04-10T14:54:01Z,CP-01225,,,,

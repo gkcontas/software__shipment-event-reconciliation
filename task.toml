@@ -35,7 +35,8 @@ The isolated verifier runs the submitted Python file repeatedly under an
 unprivileged account on overlapping, reordered and empty batches. It checks
 all fields of three reports against independent SQLite and Python keys.
 The two URBANE Barcelona Living Lab workbooks (10.5281/zenodo.18417198,
-CC BY 4.0) supply every receipt and stop. Arrival uses ObjectId time as a proxy.
+CC BY 4.0) supply every receipt and stop. Six isolated verifier cases adjust
+one scheduled stop time each. Arrival uses ObjectId time as a proxy.
 The two-vote threshold and five-minute window are local audit rules.
 See solution/feed_behavior.md for extraction and validation details.
 """

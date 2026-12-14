@@ -57,8 +57,8 @@ def verify_package(archive, work, session=None):
     # Remove all exported files before rebuilding. The only retained input
     # is the minimized source under solution/. The guide is static.
     (replay / DATA).rename(work / "captured-data")
-    subprocess.run([sys.executable, "-B", "tests/test_verifier.py"], cwd=replay, check=True)
     subprocess.run([sys.executable, "-B", "solution/generate_fixture.py"], cwd=replay, check=True)
+    subprocess.run([sys.executable, "-B", "tests/test_verifier.py"], cwd=replay, check=True)
     generated = {p.relative_to(replay) for p in (replay / DATA).iterdir()}
     if generated != {DATA / name for name in inputs if name != "receipt_audit.md"}:
         raise ValueError("Unexpected file list on replay")

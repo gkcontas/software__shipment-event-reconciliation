@@ -1,10 +1,12 @@
 """Regression tests for the CSV verifier. Run with python3 -B tests/test_verifier.py."""
 import csv
+import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
-from test_outputs import STOP_COLUMNS, CLERK_COLUMNS, SHIPMENT_COLUMNS, compare_reports
+from test_outputs import TESTS, STOP_COLUMNS, CLERK_COLUMNS, SHIPMENT_COLUMNS, compare_reports, materialize
 
 FIRST = "2025-04-14T10:54:00Z"
 SECOND = "2025-04-14T10:56:00Z"
@@ -116,6 +118,54 @@ class ReportComparisonTests(unittest.TestCase):
     def test_header_only(self):
         """An empty clerk ledger at a partial batch is valid."""
         self.compare(CLERK_COLUMNS,[],[])
+
+
+class StopToleranceTests(unittest.TestCase):
+    """Verify the actual input times and the independent expected decisions."""
+
+    @staticmethod
+    def rows(path):
+        with path.open(encoding="utf-8", newline="") as stream:
+            return list(csv.DictReader(stream))
+
+    def test_signed_limits(self):
+        payload = json.loads((TESTS / "cases.json").read_text())
+        cases = [c for c in payload["cases"] if c["label"].startswith("tolerance-")]
+        expected = {-301: False, -300: True, -299: True, 299: True, 300: True, 301: False}
+        seen = []
+        for case in cases:
+            label = case["label"]
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                self.assertTrue(case["fresh"])
+                batch = Path(folder) / "input"
+                materialize(batch, payload, case)
+                stops = self.rows(batch / "weekly_stops.csv")
+                target = stops[-1]
+                receipt, = [r for r in self.rows(batch / "receipts.csv")
+                            if r["tracking_code"] == target["tracking_code"]]
+                instant = datetime.fromisoformat(receipt["local_at"])
+                planned = datetime.fromisoformat(f"{instant.date()}T{target['local_time']}")
+                delta = (instant - planned).total_seconds()
+                seen.append(delta)
+                matched = expected[delta]
+                dates = self.rows(TESTS / "gold" / f"{label}-stop_audit.csv")
+                active = {r["stop_id"]: r for r in dates if not r["closed_at"]}
+                day = instant.date().isoformat()
+                row = active[target["stop_id"]]
+                self.assertEqual(row["combined"], day if matched else "NO_MATCH")
+                self.assertEqual(row[receipt["cohort"]], row["combined"])
+                self.assertEqual(row["opened_at"], receipt["recorded_at"] if matched else "")
+                for witness in stops[:-1]:
+                    self.assertEqual(active[witness["stop_id"]]["combined"], day if matched else "LOW_SUPPORT")
+                if matched and receipt["cohort"] == "operations":
+                    tags = sorted(s["tracking_code"] for s in stops[:-1])
+                    self.assertEqual(row["critical_tags"], "|".join(tags))
+                if abs(delta) == 300:
+                    queue = self.rows(TESTS / "gold" / f"{label}-clerk_queue.csv")
+                    hold, = [r for r in queue if r["entity_id"] == target["stop_id"] and r["kind"] == "STOP"]
+                    self.assertEqual(hold["related_ids"], receipt["capture_id"])
+                    self.assertEqual(hold["opened_at"], receipt["recorded_at"])
+        self.assertCountEqual(seen, expected.keys())
 
 
 if __name__ == "__main__":

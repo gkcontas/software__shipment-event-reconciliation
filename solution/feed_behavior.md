@@ -41,7 +41,7 @@ retained. The two minimized CSVs are sufficient for offline regeneration.
 ## Receipt audit and limitations
 
 Run `python3 -B solution/generate_fixture.py` at the task root to regenerate the
-public data and all 60 keys. The two extracts above are the only event and
+public data and all 78 keys. The two extracts above are the only event and
 stop inputs. Row order is shuffled with seed 13098. The public cut is fixed.
 Each receipt keeps its source shipment, tag and cohort. The local clock is
 the UTC occurrence converted to Europe/Madrid, including the DST transition.
@@ -63,9 +63,16 @@ The clerk evidence can be traced to the following records.
   local screening policy. Dates and critical tags are inferences. A critical
   tag is identified by omitting its votes from every local date on that route.
 
-The verifier varies batch membership, order, duplication, and cutoffs only.
-It uses SQLite as-of joins and independent stop timelines to check the three
-reports on 20 invocations. The Oracle instead updates affected tag chains and
+The 20 recorded-data replays vary batch membership, order, duplication and
+cutoffs. Six additional verifier-only cases each start with empty state and
+three recorded outcomes from one route. Two stops retain their original
+times. A private copy of the third stop has its scheduled minute adjusted
+to put the outcome 299, 300 or 301 seconds before or after it. All receipt
+timestamps remain unchanged. These six schedules are controlled tests of
+the inclusive window and do not describe field observations.
+
+The verifier uses SQLite as-of joins and independent stop timelines to check
+the three reports on all 26 invocations. The Oracle updates affected tag chains and
 route totals in recording order. The operational and field-test cohorts are
 both from the source. No simulated dispatch, correction, label or fault feed
 contributes to any report. The workbook supplies no carrier correction history.
